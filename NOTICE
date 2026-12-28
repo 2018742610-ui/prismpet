@@ -1,5 +1,5 @@
-PrismPet Standalone
-Copyright (c) 2026 PrismPet Atelier Contributors
+PrismPet
+Copyright (c) 2026 PrismPet Contributors
 
 Licensed under the GNU General Public License v3.0 (GPL-3.0-only).
 See the LICENSE file in this repository for the complete license text.
@@ -10,17 +10,17 @@ UPSTREAM ATTRIBUTION & DERIVATIVE WORK NOTICE
 
 The pixel-art mascot atlas (4-AI pixel sprites, animation layer builder,
 symbols, and habitat props in runtime/mascot-art-core.js) and the
-Antigravity CDP target/session design in PrismPet Standalone are derived
-from Obsidian Prism (v1.1.0-beta.6):
+Antigravity CDP target/session design in PrismPet are derived from
+Obsidian Prism (v1.1.0-beta.6):
 
   Upstream Project: Obsidian Prism
   Upstream Author:  RMvdesi (https://github.com/RMvdesi/obsidian-prism)
   Upstream License: GNU General Public License v3.0 (GPL-3.0-only)
 
-PrismPet Standalone is an independent standalone community edition focused
+PrismPet is an independent lightweight community edition focused
 exclusively on full-window 4-AI desktop pet roaming without modifying
 Antigravity themes, panels, or app.asar.
 
 NON-AFFILIATION DISCLAIMER:
-PrismPet Standalone is NOT an official release of Obsidian Prism, and is
-NOT affiliated with, endorsed by, or sponsored by RMvdesi or Google LLC.
+PrismPet is NOT an official release of Obsidian Prism, and is NOT
+affiliated with, endorsed by, or sponsored by RMvdesi or Google LLC.

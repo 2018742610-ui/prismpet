@@ -157,7 +157,7 @@
       const closeBtn = mk(doc, 'button', { class: 'pp-btn', text: '✕', 'aria-label': 'Close', on: { click: close } });
       const head = mk(doc, 'div', { class: 'pp-head' }, [
         mk(doc, 'div', {}, [
-          mk(doc, 'div', { class: 'pp-title', text: 'PrismPet Standalone' }),
+          mk(doc, 'div', { class: 'pp-title', text: 'PrismPet' }),
           mk(doc, 'div', {
             class: 'pp-sub',
             text: !count ? L('已休眠 · 0 只在场', 'Sleeping · 0 active') : recalled ? L(`已召回集合 · ${count} 只在场`, `Recalled · ${count} active`) : L(`全窗口漫游中 · ${count} 只在场`, `Roaming · ${count} active`),
@@ -277,7 +277,7 @@
 
       const foot = mk(doc, 'div', { class: 'pp-foot' }, [
         mk(doc, 'span', { text: L(`快捷键 ${fmtSc(cfg.consoleShortcut || 'Alt+Shift+P')} 开关`, `${fmtSc(cfg.consoleShortcut || 'Alt+Shift+P')} toggle`) }),
-        mk(doc, 'span', { text: 'GPL-3.0 · Standalone' }),
+        mk(doc, 'span', { text: 'GPL-3.0 · PrismPet' }),
       ]);
 
       shadow.appendChild(mk(doc, 'div', { class: 'pp-card', 'data-testid': 'pp-mini-console' }, [head, recBtn, squadSec, roamSec, brainSec, guideToggle, guideBody, foot]));

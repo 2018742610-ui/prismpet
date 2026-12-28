@@ -28,7 +28,7 @@ const ROSTER_RE = /^(?:off|crab|dual|minis|quad|quad-minis|r:(?:[ckdw][0-4](?:,[
 export function getConfigDir(overrideDir = '') {
   const raw = String(overrideDir || process.env.PRISMPET_CONFIG_DIR || '').trim();
   if (raw) return path.resolve(raw);
-  return path.join(os.homedir(), '.gemini', 'config', 'prismpet-standalone');
+  return path.join(os.homedir(), '.gemini', 'config', 'prismpet');
 }
 
 export function getConfigPath(overrideDir = '') {

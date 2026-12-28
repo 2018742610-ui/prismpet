@@ -10,7 +10,7 @@ const ROOT = path.resolve(HERE, '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const VER = PKG.version || '1.0.0';
 const DIST = path.join(ROOT, 'dist');
-const STAGE_NAME = `prismpet-standalone-v${VER}`;
+const STAGE_NAME = `prismpet-v${VER}`;
 const STAGE = path.join(DIST, STAGE_NAME);
 
 const INCLUDE_DIRS = ['runtime', 'src', 'bin', 'assets', 'test', 'scripts'];
@@ -42,8 +42,8 @@ for (const file of INCLUDE_FILES) {
   if (fs.existsSync(s)) fs.copyFileSync(s, path.join(STAGE, file));
 }
 
-const zipName = `PrismPet-Standalone-v${VER}.zip`;
-const tgzName = `PrismPet-Standalone-Linux-v${VER}.tar.gz`;
+const zipName = `PrismPet-v${VER}.zip`;
+const tgzName = `PrismPet-Linux-v${VER}.tar.gz`;
 const zipPath = path.join(DIST, zipName);
 const tgzPath = path.join(DIST, tgzName);
 
