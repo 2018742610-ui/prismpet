@@ -1,7 +1,7 @@
 {
   "name": "prismpet",
   "version": "1.0.0",
-  "description": "4-AI full-window pixel desktop pets plugin for Google Antigravity (macOS / Windows / Linux, zero app.asar patch, zero runtime dependencies)",
+  "description": "4-AI full-window pixel desktop pets built exclusively for Google Antigravity Desktop (macOS / Windows / Linux, zero app.asar patch, zero runtime dependencies)",
   "license": "GPL-3.0-only",
   "private": false,
   "repository": {

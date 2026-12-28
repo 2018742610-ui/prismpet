@@ -2,15 +2,20 @@
 
 <img src="assets/logo.svg" width="84" height="84" alt="PrismPet Logo" />
 
-# PrismPet
+# PrismPet for Antigravity
 
-**4-AI Full-Window Pixel Desktop Pets for Google Antigravity (macOS · Windows · Linux)**
+**4-AI Full-Window Pixel Desktop Pets Built Exclusively for Google Antigravity Desktop (macOS · Windows · Linux)**
 
 Zero `app.asar` patches · Zero runtime npm dependencies · Native Antigravity UI untouched · 60Hz–480Hz+ smooth roaming
 
 [**Releases**](https://github.com/2018742610-ui/prismpet/releases) · [**PrismPet for Obsidian Prism (Full Theme Suite)**](https://github.com/2018742610-ui/prismpet-for-obsidian-prism) · [**License (GPL-3.0)**](./LICENSE) · [**Attribution (NOTICE)**](./NOTICE)
 
 </div>
+
+> **Compatibility / 适用环境说明**
+>
+> Designed **exclusively for Google Antigravity Desktop** (**macOS / Windows / Linux**, requires Node.js `>= 22.0.0`). Not compatible with VS Code, Cursor, Windsurf, or web browsers.
+> **本插件专为 Google Antigravity 桌面客户端开发**（支持 macOS / Windows / Linux，需 Node.js `>= 22.0.0`），暂不适配 VS Code、Cursor、Windsurf 或网页端。*Unofficial community plugin — not affiliated with or endorsed by Google LLC.*
 
 ---
 
