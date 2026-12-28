@@ -1,0 +1,15 @@
+{
+  "enabled": true,
+  "mascot": "quad",
+  "mascotRoam": "on",
+  "mascotRoamActivity": "balanced",
+  "mascotBrain": "auto",
+  "mascotBrainEndpoint": "http://127.0.0.1:11434",
+  "mascotBrainModel": "qwen3:4b",
+  "mascotRoamShortcut": "Alt+Shift+M",
+  "consoleShortcut": "Alt+Shift+P",
+  "habitatProp": "auto",
+  "motionLevel": "ultra",
+  "ignoreReducedMotion": false,
+  "language": "auto"
+}

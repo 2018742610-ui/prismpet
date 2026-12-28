@@ -1,0 +1,503 @@
+// Ch30 3-Column Pane Engine: Universal Text Terrain, Per-Pane 120Hz Scroll Layers & Jelly-Squish Divider Crossing
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root && typeof root === 'object') root.__agPrismMascotRoamPanes = api;
+  if (typeof window !== 'undefined' && window && window !== root) window.__agPrismMascotRoamPanes = api;
+})(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function () {
+  'use strict';
+
+  const { abs, max, min, round, sin, cos, exp, PI } = Math;
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const round1 = (v) => round(v * 10) / 10;
+
+  const SIDEBAR_SPLIT_SEL = '[data-testid="sidebar-split"]';
+  const AUX_SPLIT_SEL = '[data-testid="aux-pane-split"]';
+  const CHAT_VP_SEL = '[data-testid="autoscroll-viewport"], [data-ag-autoscroll="true"], .agy-scroll-viewport';
+  const PANE_IGNORE_BASE = '.sr-only,[aria-hidden="true"],[hidden],input,textarea,[contenteditable="true"],.xterm,.xterm-screen,canvas,svg,.ag-roam-stage,.ag-roam-scroll-layer,.ag-cs-crab,#ag-prism-overlay-portal,[role="dialog"],[role="menu"]';
+  const paneIgnoreSel = () => `${PANE_IGNORE_BASE},${stMod()?.SEL?.COMP || '.surface-composer-card,[data-testid="agent-input-box"]'}`;
+  const AUX_BOX_SEL = 'pre, [data-testid="user-message-bubble"], .agy-user-bubble, [data-testid="step-plan"], [data-testid="changed-files-card"], [data-testid="input-box-notification-card"], [data-testid*="search" i], input[type="search"], input[type="text"], input:not([type]), [role="searchbox"]';
+  const BOUNDARY_BOX_SEL = '[data-testid="step-plan"], [data-testid="user-message-bubble"], .agy-user-bubble, [data-testid="changed-files-card"], [data-testid="interaction-takeover-card"], [data-testid="input-box-notification-card"], .ag-cs-home-panel, .ag-cs-home-stat, .ag-cs-quota-card, .ag-cs-hs-side, .settings-modal-container, pre';
+  const stMod = () => (typeof window !== 'undefined' && window.__agPrismMascotRoamStyles) || globalThis.__agPrismMascotRoamStyles;
+  const safeRect = (el) => stMod()?.safeRect?.(el) ?? null;
+  const safeCs = (el, w) => stMod()?.safeCs?.(el, w) ?? null;
+  const isVisibleBox = (el, w, mw = 60, mh = 80) => Boolean(stMod()?.isElVisible?.(el, w, mw, mh));
+
+  function findPaneScrollContainer(paneEl, paneId, win) {
+    if (!paneEl) return null;
+    try {
+      const isSc = (el) => { const cs = safeCs(el, win); return Boolean(cs && (cs.overflowY === 'auto' || cs.overflowY === 'scroll')); };
+      if (paneId === 'chat' || paneId === 'aux') {
+        const vp = paneEl.querySelector?.(CHAT_VP_SEL);
+        if (isVisibleBox(vp, win, paneId === 'chat' ? 120 : 100, 80)) return vp;
+      }
+      if (paneId === 'sidebar') {
+        const sb = paneEl.querySelector?.('[data-testid="conversation-list-sidebar"]');
+        if (sb) {
+          if (isSc(sb)) return sb;
+          const inner = sb.querySelector?.('.overflow-y-auto, [style*="overflow"]');
+          if (isVisibleBox(inner, win, 80, 100)) return inner;
+          if (isVisibleBox(sb, win, 80, 100)) return sb;
+        }
+      }
+      const cands = Array.from(paneEl.querySelectorAll?.('*') || []);
+      let best = null, bestA = 0;
+      for (let i = 0; i < cands.length && i < 240; i++) {
+        const el = cands[i];
+        if (!el || el.closest?.('.xterm, .ag-roam-scroll-layer') || !isSc(el)) continue;
+        const r = safeRect(el);
+        if (r && r.width >= 90 && r.height >= 140 && r.width * r.height > bestA) { bestA = r.width * r.height; best = el; }
+      }
+      return best || (isSc(paneEl) ? paneEl : null);
+    } catch { return null; }
+  }
+
+  /**
+   * Detects the 3 Antigravity workspace columns ('sidebar', 'chat', 'aux')
+   * and the vertical divider seams separating them.
+   */
+  function detectPanesAndDividers(doc, win, opts) {
+    const panes = [];
+    const dividers = [];
+    if (!doc) return { panes, dividers };
+    const winH = max(240, Number(win?.innerHeight) || 800);
+
+    let sbEl = null, chatEl = null, auxEl = null, setEl = null;
+
+    try {
+      setEl = opts && 'settingsEl' in opts ? opts.settingsEl : (stMod()?.findVisibleSettingsModal?.(doc, win) || null);
+      const sbSplit = doc.querySelector?.(SIDEBAR_SPLIT_SEL);
+      const sbKids = sbSplit && sbSplit.children ? Array.from(sbSplit.children) : [];
+      if (sbKids.length >= 1 && isVisibleBox(sbKids[0], win, 100, 160)) sbEl = sbKids[0];
+      const auxSplit = doc.querySelector?.(AUX_SPLIT_SEL);
+      const auxKids = auxSplit && auxSplit.children ? Array.from(auxSplit.children) : [];
+      if (auxKids.length >= 1 && isVisibleBox(auxKids[0], win, 140, 140)) chatEl = auxKids[0];
+      if (auxKids.length >= 3 && isVisibleBox(auxKids[2], win, 120, 140)) auxEl = auxKids[2];
+      if (!chatEl && sbKids.length >= 2) {
+        for (let i = sbKids.length - 1; i >= 1; i--) if (isVisibleBox(sbKids[i], win, 180, 140)) { chatEl = sbKids[i]; break; }
+      }
+      if (!chatEl) {
+        const mainCand = doc.querySelector?.('main, [role="main"], .agy-sheet, #root');
+        if (isVisibleBox(mainCand, win, 240, 180)) chatEl = mainCand;
+      }
+    } catch {}
+
+    const box = (r) => ({ left: round1(r.left), top: round1(r.top), right: round1(r.right), bottom: round1(r.bottom), width: round1(r.width), height: round1(r.height) });
+    const pushPane = (id, el) => {
+      if (!el) return;
+      const r = safeRect(el);
+      if (!r || r.width < 80 || r.height < 120) return;
+      const se = (id === 'settings' || opts?.skipScroll) ? null : findPaneScrollContainer(el, id, win), sr = se ? (safeRect(se) || r) : null;
+      panes.push({ id, el, rect: box(r), scrollEl: se, scrollRect: sr ? box(sr) : null });
+    };
+
+    pushPane('sidebar', sbEl);
+    pushPane('chat', chatEl);
+    pushPane('aux', auxEl);
+    pushPane('settings', setEl);
+
+    const byId = Object.fromEntries(panes.map((p) => [p.id, p]));
+    const addDiv = (id, a, b) => { if (byId[a] && byId[b]) dividers.push({ id, x: round1((byId[a].rect.right + byId[b].rect.left) * 0.5), y1: 0, y2: winH, leftPane: a, rightPane: b }); };
+    addDiv('div-sb-chat', 'sidebar', 'chat');
+    if (byId.chat) addDiv('div-chat-aux', 'chat', 'aux');
+    else addDiv('div-sb-aux', 'sidebar', 'aux');
+
+    return { panes, dividers };
+  }
+
+  /**
+   * Universal read-only Range.getClientRects() text scanner for Sidebar & Right Aux Pane.
+   * Lets pets stand on ANY visible text line in the left/right columns while strictly skipping
+   * typing inputs, active text selections, and terminal canvases (.xterm / canvas).
+   */
+  function collectPaneTextLedges(doc, win, pane, vc, scaleFn, restFn, maxC = 42) {
+    const out = [];
+    if (!doc || !pane?.el || !pane.rect) return out;
+    const pr = pane.rect, scEl = pane.scrollEl || null, sr = pane.scrollRect || pr;
+    const rng = typeof doc.createRange === 'function' ? doc.createRange() : null;
+    if (!rng || typeof doc.createTreeWalker !== 'function') return out;
+    const tmp = { vpRect: sr, stickyOccluders: [] };
+
+    if (pane.id === 'aux') {
+      try {
+        const bs = Array.from(pane.el.querySelectorAll?.(AUX_BOX_SEL) || []);
+        for (let i = 0; i < bs.length && out.length < 6; i++) {
+          const b = bs[i];
+          if (!b || b.closest?.('.xterm, .ag-roam-stage, .ag-roam-scroll-layer')) continue;
+          const br = safeRect(b);
+          if (!br || br.width < 80 || br.height < 18 || br.top < pr.top + 8 || br.top > pr.bottom - 36) continue;
+          const isS = b.tagName === 'INPUT' || /search/i.test(String(b.getAttribute?.('data-testid') || b.getAttribute?.('role') || ''));
+          let hb = b;
+          if (isS) {
+            for (let up = 0; up < 3 && hb.parentElement && hb.parentElement !== pane.el; up++) {
+              const phr = safeRect(hb.parentElement);
+              if (!phr || phr.height > 64 || phr.width > pr.width - 16) break;
+              hb = hb.parentElement;
+            }
+          }
+          const hr = safeRect(hb) || br;
+          if (stMod()?.hasVisBox && !stMod().hasVisBox(hb, win, 0)) continue;
+          const x1 = clamp(hr.left + 8, pr.left + 8, pr.right - 28), x2 = clamp(hr.right - 8, x1 + 24, pr.right - 8), inS = Boolean(scEl && scEl.contains?.(hb));
+          const l = {
+            id: `${pane.id}-blk-${out.length}`, kind: String(hb.tagName || '').toLowerCase() === 'pre' ? 'code' : 'bubble', isBlockBox: true, role: 'ui', paneId: pane.id,
+            inViewport: inS, paneScrollEl: inS ? scEl : null, paneScrollRect: inS ? sr : null,
+            x1: round1(x1), x2: round1(x2), y: round1(hr.top - 1), fontSize: 14, lineHeight: 28, anchorEl: hb,
+            clipAncestors: [], nestedScrollEl: null, offsetXInAnchor: round1(x1 - hr.left), offsetYInAnchor: -1,
+            spanWidth: round1(x2 - x1), textSnippet: String(hb.textContent || '').trim().slice(0, 60), restZones: restFn(x1, x2, 'bubble'),
+          };
+          l.scale = scaleFn(l); out.push(l);
+        }
+      } catch {}
+    }
+
+    const wk = doc.createTreeWalker(pane.el, 4), gs = [], igSel = paneIgnoreSel(), ancCache = new Map();
+    let sc = 0;
+    for (let tn = wk.nextNode(); tn && sc < 220 && gs.length < maxC; tn = wk.nextNode()) {
+      const raw = String(tn.nodeValue || '');
+      if (raw.trim().length < 2) continue;
+      const pe = tn.parentElement || tn.parentNode, ig = pe?.closest?.(igSel);
+      if (!pe || (ig && ig !== pane.el)) continue;
+      const pR = safeRect(pe), cs = pR ? safeCs(pe, win) : null;
+      if (!pR || pR.width < 18 || pR.height < 8 || pR.bottom < pr.top + 8 || pR.top > pr.bottom - 14 || stMod()?.isHidCs?.(cs) || (cs?.color && stMod()?.okColor && !stMod().okColor(cs.color))) continue;
+      const inS = Boolean(scEl && scEl.contains?.(pe));
+      const peCd = vc ? vc.collectClipAncestors(pe, inS ? scEl : pane.el, win, ancCache) : null;
+      if (peCd?.collapsed) continue;
+      sc++;
+      try {
+        rng.selectNodeContents(tn);
+        const rs = typeof rng.getClientRects === 'function' ? Array.from(rng.getClientRects()) : [];
+        const fs = cs ? parseFloat(cs.fontSize) : 13, lh = cs ? parseFloat(cs.lineHeight) : 0;
+        const fz = Number.isFinite(fs) && fs >= 8 && fs <= 72 ? round1(fs) : 13;
+        const cTop = inS ? max(pr.top, sr.top) : pr.top, cBot = inS ? min(pr.bottom, sr.bottom) : pr.bottom;
+        for (const r of rs) {
+          if (!r || r.width < 22 || r.height < 8 || r.top < cTop + 8 || r.top > cBot - 14) continue;
+          const rx1 = clamp(r.left, pr.left + 6, pr.right - 22), rx2 = clamp(r.right, rx1 + 18, pr.right - 6);
+          let mg = null;
+          for (let gi = gs.length - 1; gi >= max(0, gs.length - 4); gi--) {
+            const g = gs[gi];
+            if (abs(g.y - r.top) <= 5 && rx1 <= g.x2 + 24 && rx2 >= g.x1 - 24) { mg = g; break; }
+          }
+          if (mg) { mg.x1 = min(mg.x1, rx1); mg.x2 = max(mg.x2, rx2); mg.y = min(mg.y, r.top); }
+          else gs.push({ x1: rx1, x2: rx2, y: r.top, fz, lh: round1(max(Number.isFinite(lh) && lh >= 10 ? lh : fz * 1.38, r.height)), pe, cd: peCd, al: pR.left, at: pR.top, inS, snip: raw.replace(/\s+/g, ' ').trim().slice(0, 80) });
+        }
+      } catch {}
+    }
+
+    for (let i = 0; i < gs.length && out.length < maxC; i++) {
+      const g = gs[i];
+      if (g.x2 - g.x1 < 28 || out.some((e) => abs(e.y - g.y) < 10 && abs(e.x1 - g.x1) < 30)) continue;
+      const cd = g.cd || { ancestors: [], nestedScrollEl: null };
+      const l = {
+        id: `${pane.id}-ln-${out.length}`, kind: pane.id === 'sidebar' ? 'sidebar' : 'textLine', role: 'ui', paneId: pane.id,
+        inViewport: g.inS, paneScrollEl: g.inS ? scEl : null, paneScrollRect: g.inS ? sr : null,
+        x1: round1(g.x1), x2: round1(g.x2), y: round1(g.y), fontSize: g.fz, lineHeight: g.lh, anchorEl: g.pe,
+        clipAncestors: cd.ancestors, nestedScrollEl: cd.nestedScrollEl, offsetXInAnchor: round1(g.x1 - g.al), offsetYInAnchor: round1(g.y - g.at),
+        spanWidth: round1(g.x2 - g.x1), textSnippet: g.snip, restZones: restFn(g.x1, g.x2, 'textLine'),
+      };
+      if (vc) {
+        const ci = vc.computeEffectiveClipInfo(g.inS ? l : { ...l, inViewport: true, paneScrollRect: pr }, tmp, win);
+        if (ci && (ci.collapsed || l.y < ci.top + 6 || l.y > ci.bottom - 10)) continue;
+      }
+      l.scale = scaleFn(l); out.push(l);
+    }
+    return out;
+  }
+
+  function findDividerBetween(dividers, fromPane, toPane) {
+    if (!Array.isArray(dividers) || !fromPane || !toPane || fromPane === toPane) return null;
+    for (let i = 0; i < dividers.length; i++) {
+      const d = dividers[i];
+      if ((d.leftPane === fromPane && d.rightPane === toPane) || (d.rightPane === fromPane && d.leftPane === toPane)) {
+        return d;
+      }
+    }
+    return null;
+  }
+
+  function paneIdAtX(panes, x) {
+    const ps = (panes || []).filter((p) => p && p.id !== 'settings');
+    if (!ps.length) return 'chat';
+    for (const p of ps) if (x >= p.rect.left - 2 && x <= p.rect.right + 2) return p.id;
+    return ps.reduce((b, c) => (abs((c.rect.left + c.rect.right) * 0.5 - x) < abs((b.rect.left + b.rect.right) * 0.5 - x) ? c : b), ps[0]).id;
+  }
+
+  function startDividerSqueeze(pet, div, tgt, tx0, now, opts = {}) {
+    if (!pet || !div || (!tgt && !opts.glideAfterSqueeze)) return false;
+    const dir = tx0 >= div.x ? 1 : -1, sc = max(0.5, Number(pet.scale) || 1);
+    const tsc = tgt && Number.isFinite(tgt.scale) ? tgt.scale : sc;
+    const pressX = div.x - dir * (10 * sc), emergeX = div.x + dir * (16 * tsc);
+    let glide = Boolean(opts.glideAfterSqueeze), tx = tx0, ty = tgt ? tgt.y : pet.y + 6;
+    const ed = abs(tx - emergeX);
+    if (!glide && tgt?.kind === 'floor' && ed > 26) tx = emergeX + dir * 26;
+    else if (!glide && !opts.slingshot && ed > 95) { glide = true; tx = emergeX + dir * 26; ty = pet.y + 6; }
+    const dur = clamp(opts.slingshot ? clamp(round(560 + abs(tx - emergeX) * 1.45), 640, 960) : (Number(opts.dur) || 620), 320, 960);
+
+    pet.state = 'SQUEEZE_DIVIDER'; pet.ledge = pet.wall = pet.stackedOn = pet.paneId = null;
+    pet.stackUntil = pet.offscreenAt = pet.clipEvacAt = pet.deepFadeAt = 0; pet.inViewport = false;
+    pet.mirror = dir < 0; pet.targetScale = tsc; pet.pose = 'walk'; pet.poseUntil = now + dur;
+    pet.sym = 'sweat'; pet.symUntil = now + round(dur * 0.65); pet.stateChangedAt = pet.lastActivityAt = now;
+    pet.squeeze = {
+      startAt: now, dur, dir, dividerX: div.x, x0: pet.x, y0: pet.y, pressX, emergeX,
+      targetX: tx, targetY: ty, targetLedge: glide ? null : tgt, popped: false,
+      recall: Boolean(opts.recall), glide, slingshot: Boolean(opts.slingshot),
+      otherPane: opts.otherPane || (dir > 0 ? div.rightPane : div.leftPane) || 'chat',
+    };
+    return true;
+  }
+
+  function stepDividerSqueeze(pet, now, phy, terrain) {
+    const sq = pet?.squeeze;
+    if (!sq) { pet.jellySx = pet.jellySy = 1; pet.jellySkew = 0; if (pet) pet.state = phy.STATES.IDLE; return; }
+    const t = clamp((now - sq.startAt) / sq.dur, 0, 1), dir = sq.dir;
+    if (t < 0.26) {
+      const p = t / 0.26, e = 1 - Math.pow(1 - p, 2);
+      pet.x = sq.x0 + (sq.pressX - sq.x0) * e + (p > 0.45 ? sin((p - 0.45) * PI * 7) * 1.6 : 0);
+      pet.y = sq.y0 + (sq.targetY - sq.y0) * (e * 0.15);
+      pet.jellySx = 1 - 0.28 * e; pet.jellySy = 1 + 0.18 * e; pet.jellySkew = dir * 4 * e; pet.rot = dir * 5 * e;
+    } else if (t < 0.68) {
+      const p = (t - 0.26) / 0.42, e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2, d = sin(p * PI);
+      pet.x = sq.pressX + (sq.emergeX - sq.pressX) * e;
+      pet.y = sq.y0 + (sq.targetY - sq.y0) * (0.15 + 0.45 * e);
+      pet.jellySx = 0.72 - 0.38 * d; pet.jellySy = 1.18 + 0.24 * d; pet.jellySkew = -dir * 9 * d; pet.rot = -dir * 4 * d;
+    } else {
+      const p = (t - 0.68) / 0.32, e = 1 - Math.pow(1 - p, 2), sp = exp(-4.8 * p) * cos(p * PI * 2.5 - 0.55);
+      if (!sq.popped) { sq.popped = true; pet.pose = 'happy'; pet.sym = 'spark'; pet.symUntil = now + 720; }
+      const arc = sin(p * PI) * (sq.slingshot ? clamp(16 + abs(sq.targetX - sq.emergeX) * 0.16, 16, 42) : 12);
+      pet.x = sq.emergeX + (sq.targetX - sq.emergeX) * e;
+      pet.y = sq.y0 + (sq.targetY - sq.y0) * (0.60 + 0.40 * e) - arc;
+      pet.jellySx = clamp(1 + 0.28 * sp, 0.78, 1.28); pet.jellySy = clamp(1 - 0.24 * sp, 0.76, 1.22);
+      pet.jellySkew = dir * 5 * exp(-5 * p) * sin(p * PI * 2); pet.rot = dir * 6 * (1 - p);
+    }
+    if (t >= 1) {
+      pet.squeeze = null; pet.jellySx = pet.jellySy = 1; pet.jellySkew = pet.rot = 0;
+      if (sq.glide || !sq.targetLedge) {
+        pet.paneId = sq.otherPane;
+        if (phy.startGentleFall) phy.startGentleFall(pet, now, { vx: dir * 52, vy: 20, pose: 'balance' });
+        else pet.state = phy.STATES.IDLE;
+        return;
+      }
+      phy.landPetOnLedge(pet, sq.targetLedge, sq.targetX, now, { pose: 'happy', sym: 'spark', dur: 680, recall: sq.recall, terrain });
+    }
+  }
+
+  /**
+   * Collects ALL visible jelly-squish boundary membranes:
+   * - Full-height vertical column dividers (including bottom floor edge y=0..winH!)
+   * - Visible bordered cards: task progress ([data-testid="step-plan"]), sent user bubbles, code blocks & cards
+   */
+  function collectBoundaries(doc, win, dividers) {
+    const out = [], winH = max(240, Number(win?.innerHeight) || 800);
+    for (const d of (dividers || [])) out.push({ id: d.id, axis: 'v', x: d.x, y1: 0, y2: winH, kind: 'divider', strength: 1 });
+    if (!doc) return out;
+    try {
+      const els = Array.from(doc.querySelectorAll?.(BOUNDARY_BOX_SEL) || []);
+      for (let i = 0; i < els.length && out.length < 140; i++) {
+        const el = els[i];
+        if (!el || el.hidden || el.closest?.('.ag-roam-stage, .ag-roam-scroll-layer')) continue;
+        if (stMod()?.isHidCs?.(safeCs(el, win))) continue;
+        const r = safeRect(el);
+        if (!r || r.width < 80 || r.height < 26 || r.bottom < 0 || r.top > winH) continue;
+        const l = round1(r.left), t = round1(r.top), rr = round1(r.right), b = round1(r.bottom);
+        out.push({ id: `bx-l-${i}`, axis: 'v', x: l, y1: t, y2: b, kind: 'box', strength: 0.88 }, { id: `bx-r-${i}`, axis: 'v', x: rr, y1: t, y2: b, kind: 'box', strength: 0.88 }, { id: `bx-t-${i}`, axis: 'h', y: t, x1: l, x2: rr, kind: 'box', strength: 0.8 }, { id: `bx-b-${i}`, axis: 'h', y: b, x1: l, x2: rr, kind: 'box', strength: 0.8 });
+      }
+    } catch {}
+    return out;
+  }
+
+  /**
+   * Universal Boundary Jelly-Squish Crossing Detector for ALL motion states
+   * (DRAG, WALK_LEDGE, TOSS_BALLISTIC, FALL_GLIDE, JUMP_ARC, RECALL_COMPOSER):
+   * triggers a full compress -> elastic "boing!" wave whenever a pet crosses ANY divider or card/bubble border!
+   */
+  function evalUniversalBoundaryJelly(pet, prevX, prevY, boundaries, now) {
+    if (!pet || pet.state === 'SQUEEZE_DIVIDER' || pet.state === 'WEDGE_GAP' || (pet.jump && !pet.jump.launched)) return false;
+    if (!Array.isArray(boundaries) || !boundaries.length) {
+      if (pet.jellySx !== 1 || pet.jellySy !== 1 || pet.jellySkew !== 0) { pet.jellySx = pet.jellySy = 1; pet.jellySkew = 0; }
+      return false;
+    }
+    const mdx = pet.x - prevX, mdy = pet.y - prevY, isDrag = pet.state === 'DRAG';
+    // Stationary fast-path: skip scanning up to 140 boundaries on idle frames at 280Hz-480Hz
+    if (!isDrag && mdx === 0 && mdy === 0) {
+      if (pet.jellySx !== 1 || pet.jellySy !== 1 || pet.jellySkew !== 0) { pet.jellySx = pet.jellySy = 1; pet.jellySkew = 0; }
+      return false;
+    }
+    const movingH = abs(mdx) > 0.25 || isDrag, movingV = abs(mdy) > 0.35 || isDrag;
+    let crossed = false, nearVD = Infinity, nearVDir = 1, nearVStr = 1, nearHD = Infinity, nearHStr = 0.8;
+    const hit = (b, axis, dir, str, cd) => {
+      crossed = true; pet._bCd = { id: b.id, at: now };
+      pet.jellyPop = { startAt: now, dur: 360, axis, dir, strength: str };
+      if (b.kind === 'image') { pet.imgRippleStartAt = now; pet.imgRippleUntil = now + 420; }
+      pet.sym = 'spark'; pet.symUntil = now + cd;
+      if (pet.state === 'DRAG') pet.pose = 'wow';
+    };
+    for (const b of boundaries) {
+      if (!b) continue;
+      if (b.axis === 'v') {
+        if (pet.y < b.y1 - 8 || pet.y > b.y2 + 26) continue;
+        const d = abs(pet.x - b.x);
+        if (movingH && d < nearVD) { nearVD = d; nearVDir = pet.x >= b.x ? 1 : -1; nearVStr = b.strength || 1; }
+        if (((prevX < b.x && pet.x >= b.x) || (prevX > b.x && pet.x <= b.x)) && (!pet._bCd || pet._bCd.id !== b.id || now - pet._bCd.at > 240)) {
+          hit(b, 'v', pet.x >= b.x ? 1 : -1, b.strength || 1, 680);
+          if (pet.state === 'TOSS_BALLISTIC') pet.vx *= 0.9;
+        }
+      } else if (b.axis === 'h') {
+        if (pet.x < b.x1 - 8 || pet.x > b.x2 + 8) continue;
+        const d = abs(pet.y - b.y);
+        if (movingV && abs(mdy) > 0.6 && d < nearHD) { nearHD = d; nearHStr = b.strength || 0.8; }
+        if (((prevY < b.y - 1 && pet.y >= b.y + 1) || (prevY > b.y + 1 && pet.y <= b.y - 1)) && abs(mdy) >= 1.2 && (!pet._bCd || pet._bCd.id !== b.id || now - pet._bCd.at > 260)) {
+          hit(b, 'h', pet.y >= b.y ? 1 : -1, b.strength || 0.8, 640);
+        }
+      }
+    }
+    const popAct = Boolean(pet.jellyPop && now - pet.jellyPop.startAt < pet.jellyPop.dur * 0.4);
+    if (!popAct && nearVD < 26 && (isDrag || abs(mdx) > 0.35)) { const pr = (1 - nearVD / 26) * nearVStr; pet.jellySx = 1 - 0.54 * pr; pet.jellySy = 1 + 0.34 * pr; pet.jellySkew = -nearVDir * 8 * pr; }
+    else if (!popAct && nearHD < 20 && abs(mdy) > 0.8) { const pr = (1 - nearHD / 20) * nearHStr; pet.jellySx = 1 + 0.28 * pr; pet.jellySy = 1 - 0.40 * pr; pet.jellySkew = 0; }
+    else { pet.jellySx = pet.jellySy = 1; pet.jellySkew = 0; }
+    return crossed;
+  }
+
+  function evalDragDividerJelly(pet, prevX, dividers, now) {
+    const bounds = (dividers || []).map((d) => ({ id: d.id, axis: 'v', x: d.x, y1: -999, y2: 99999, strength: 1 }));
+    return evalUniversalBoundaryJelly(pet, prevX, pet ? pet.y : 0, bounds, now);
+  }
+
+  const UNIT_POP = Object.freeze({ sx: 1, sy: 1, skew: 0 });
+  function evalJellyPop(pet, now) {
+    const p = pet?.jellyPop;
+    if (!p) return UNIT_POP;
+    const t = (now - p.startAt) / p.dur;
+    if (t >= 1 || t < 0) { pet.jellyPop = null; return UNIT_POP; }
+    const str = Number.isFinite(p.strength) ? p.strength : 1, isH = p.axis === 'h', d = p.dir || 1;
+    if (p.mode === 'recoil') {
+      const r = (1 - t) * exp(-2 * t) * cos(t * PI * (Number.isFinite(p.cycles) ? p.cycles : 3.4)), s = r < 0 ? r * 1.22 : r;
+      if (Number.isFinite(p.angle)) return { sx: clamp(1 - 0.38 * str * s, 0.58, 1.28), sy: clamp(1 + 0.32 * str * s, 0.74, 1.34), skew: 0, angle: p.angle };
+      return isH ? { sx: clamp(1 + 0.34 * str * s, 0.74, 1.36), sy: clamp(1 - 0.38 * str * s, 0.58, 1.28), skew: 0 }
+        : { sx: clamp(1 - 0.38 * str * s, 0.58, 1.28), sy: clamp(1 + 0.3 * str * s, 0.76, 1.32), skew: -d * 5 * str * s };
+    }
+    if (t < 0.24) {
+      const q = sin((t / 0.24) * PI);
+      return isH ? { sx: 1 + 0.32 * str * q, sy: 1 - 0.44 * str * q, skew: 0 } : { sx: 1 - 0.5 * str * q, sy: 1 + 0.34 * str * q, skew: -d * 8 * str * q };
+    }
+    const q = (t - 0.24) / 0.76, sp = exp(-4.4 * q) * cos(q * PI * 2.4 - 0.35);
+    return isH ? { sx: clamp(1 - 0.22 * str * sp, 0.76, 1.26), sy: clamp(1 + 0.26 * str * sp, 0.76, 1.28), skew: 0 }
+      : { sx: clamp(1 + 0.28 * str * sp, 0.76, 1.3), sy: clamp(1 - 0.22 * str * sp, 0.76, 1.24), skew: d * 6 * str * exp(-4.8 * q) * sin(q * PI * 2) };
+  }
+
+  /**
+   * Pure physical pane-toggle / resize response:
+   * 1) Pets keep their exact screen (x, y) position first (ZERO artificial sideways yank or teleport).
+   * 2) If a moving vertical divider swept across a pet's x (e.g., right aux pane opened winW -> 660 or closed 660 -> winW),
+   *    immediately trigger the in-place jelly-squish membrane pass-through effect + spark!
+   * 3) Ground check at (x, y): if solid ground still sits directly under the pet's feet, stay standing on it;
+   *    if the ground compressed away or vanished (empty space underneath), detach into pure vertical gravity fall
+   *    (vx = 0) strictly inside the pet's current column until landing on text or the pane's bottom floor!
+   */
+  function handlePaneLayoutChange(prevP, nextP, _nd, pets, t, phy, now) {
+    if (!Array.isArray(pets) || !pets.length || !phy || !t) return false;
+    const winW = max(320, Number(t.winW) || 1200), pBy = Object.fromEntries((prevP || []).map((p) => [p.id, p])), nBy = Object.fromEntries((nextP || []).map((p) => [p.id, p]));
+    const sws = [];
+    const addSw = (a, b) => { if (abs(b - a) >= 12) sws.push({ o: a, n: b }); };
+    addSw(pBy.aux ? pBy.aux.rect.left : winW, nBy.aux ? nBy.aux.rect.left : winW);
+    addSw(pBy.sidebar ? pBy.sidebar.rect.right : 0, nBy.sidebar ? nBy.sidebar.rect.right : 0);
+    let adj = false;
+    const S = phy.STATES;
+    for (const p of pets) {
+      if (!p || p.state === S.DRAG || p.state === 'SQUEEZE_DIVIDER') continue;
+      for (const sw of sws) {
+        if (p.x >= min(sw.o, sw.n) - 10 && p.x <= max(sw.o, sw.n) + 10) {
+          p.jellyPop = { startAt: now, dur: 400, axis: 'v', dir: sw.n < sw.o ? 1 : -1, strength: 1.05 };
+          p.sym = 'spark'; p.symUntil = now + 720; p.pose = 'wow'; p.poseUntil = now + 680; adj = true; break;
+        }
+      }
+      const np = paneIdAtX(nextP, p.x);
+      p.paneId = np;
+      if (p.state === S.FALL_GLIDE || p.state === S.TOSS_BALLISTIC || p.state === S.JUMP_ARC) continue;
+      const live = phy.findLiveSupportLedge?.(p, t, np);
+      if (live) { if (p.ledge !== live) phy.landPetOnLedge(p, live, p.x, now, { terrain: t }); }
+      else { (phy.dropWithRiders ? phy.dropWithRiders(p, pets, now) : phy.startGentleFall(p, now, { vx: 0, vy: 28, pose: 'balance' })); adj = true; }
+    }
+    return adj;
+  }
+
+  function createPaneScrollLayerPool(doc, onPaneScroll) {
+    const layers = new Map();
+    const drop = (e) => { if (e.cleanup) e.cleanup(); try { e.hostEl?.removeAttribute?.('data-ag-roam-scroll-host'); e.layerEl.remove(); } catch {} };
+    function syncPanes(panes, occ, vh) {
+      const seen = new Set();
+      for (let i = 0; i < (panes || []).length; i++) {
+        const pn = panes[i], host = pn?.scrollEl;
+        if (!pn || !host || host.isConnected === false) continue;
+        seen.add(pn.id);
+        let e = layers.get(pn.id);
+        if (!e) {
+          const el = doc.createElement('div');
+          el.className = 'ag-roam-scroll-layer';
+          el.setAttribute('data-ag-prism-mascot-roam-owned', '1'); el.setAttribute('data-roam-pane-layer', pn.id);
+          el.setAttribute('data-ag-no-i18n', ''); el.setAttribute('aria-hidden', 'true');
+          e = { layerEl: el, hostEl: null, lastTop: 0, lastAt: 0, lastActiveAt: 0, cleanup: null };
+          layers.set(pn.id, e);
+        }
+        if (e.hostEl !== host) {
+          if (e.cleanup) { e.cleanup(); e.cleanup = null; }
+          try { e.hostEl?.removeAttribute?.('data-ag-roam-scroll-host'); } catch {}
+          e.hostEl = host; e.lastTop = Number(host.scrollTop) || 0; e.lastAt = Date.now();
+          try { host.setAttribute('data-ag-roam-scroll-host', '1'); host.appendChild(e.layerEl); } catch {}
+          if (typeof host.addEventListener === 'function') {
+            const onS = () => {
+              const t = Date.now(), c = Number(host.scrollTop) || 0, dy = c - e.lastTop, dt = max(0.016, (t - e.lastAt) / 1000);
+              e.lastTop = c; e.lastAt = e.lastActiveAt = t;
+              try { onPaneScroll(pn.id, host, dy, dy / dt, t); } catch {}
+            };
+            host.addEventListener('scroll', onS, { passive: true });
+            e.cleanup = () => { try { host.removeEventListener('scroll', onS); } catch {} };
+          }
+        }
+        if (occ) e.layerEl.setAttribute('data-occluded', '1'); else e.layerEl.removeAttribute('data-occluded');
+        if (vh) e.layerEl.setAttribute('data-view-hidden', '1'); else e.layerEl.removeAttribute('data-view-hidden');
+      }
+      for (const [id, e] of layers) if (!seen.has(id)) { drop(e); layers.delete(id); }
+    }
+    const getLayer = (id) => { const e = layers.get(id || 'chat'); return e && e.hostEl && e.layerEl.parentElement === e.hostEl ? e.layerEl : null; };
+    const isPaneScrolling = (id, now) => { const e = layers.get(id || 'chat'); return Boolean(e && now - e.lastActiveAt < 180); };
+    const setFlag = (a, on) => { for (const [, e] of layers) { if (on) e.layerEl.setAttribute(a, '1'); else e.layerEl.removeAttribute(a); } };
+    const dispose = () => { for (const [, e] of layers) drop(e); layers.clear(); };
+    return { syncPanes, getLayer, isPaneScrolling, setFlag, dispose };
+  }
+
+  const gapOf = (l, x) => stMod().hGap(x, l);
+  const paneComp = (t, pid) => stMod().paneComp(t, pid);
+  function measurePaneEdgeGap(t, div, pid) {
+    let best = Infinity;
+    for (const l of (t?.textLedges || [])) { if (l && (l.paneId || 'chat') === pid) best = min(best, gapOf(l, div.x)); }
+    const pc = paneComp(t, pid);
+    if (pc) best = min(best, gapOf(pc, div.x));
+    return best;
+  }
+
+  function tryCrossPaneSqueeze(pet, t, phy, now) {
+    if (!pet || !t || !Array.isArray(t.dividers) || !t.dividers.length || !phy) return false;
+    const curP = pet.ledge?.kind === 'floor' ? paneIdAtX(t.panes, pet.x) : (pet.ledge?.paneId || pet.paneId || paneIdAtX(t.panes, pet.x));
+    const adj = t.dividers.filter((d) => d.leftPane === curP || d.rightPane === curP);
+    if (!adj.length || Math.random() >= (curP === 'chat' ? 0.34 : 0.50)) return false;
+    for (const div of adj.slice().sort((a, b) => abs(a.x - pet.x) - abs(b.x - pet.x))) {
+      if (stMod().inRect(div.x, pet.y, t.settingsRect, 18, 10)) continue;
+      const cg = measurePaneEdgeGap(t, div, curP);
+      if (abs(div.x - pet.x) > max(168, (Number.isFinite(cg) ? cg : 0) + 125)) continue;
+      const oth = div.leftPane === curP ? div.rightPane : div.leftPane, og = measurePaneEdgeGap(t, div, oth);
+      const gap = max(Number.isFinite(cg) ? cg : 0, Number.isFinite(og) ? og : 0);
+      if (pet.ledge?.kind === 'floor' && abs(div.x - pet.x) <= 64 && t.floorLedge) return startDividerSqueeze(pet, div, t.floorLedge, div.x + (div.rightPane === oth ? 24 : -24), now, { dur: 460, otherPane: oth });
+      if (gap <= 230) {
+        const isMed = gap > 135, lim = isMed ? 235 : 145;
+        const cs = (t.textLedges || []).filter((l) => (l.paneId || 'chat') === oth && abs(l.y - pet.y) <= 125 && gapOf(l, div.x) <= lim);
+        let tgt = cs.length ? cs[Math.floor(Math.random() * cs.length)] : null;
+        const othC = paneComp(t, oth);
+        if (!tgt && othC && abs(othC.y - pet.y) <= 145 && gapOf(othC, div.x) <= lim) tgt = othC;
+        if (tgt) { const tx = phy.pickRestX(tgt, div.x, tgt.scale || 1, lim); if (abs(tx - pet.x) <= (isMed ? 300 : 210)) return startDividerSqueeze(pet, div, tgt, tx, now, { slingshot: isMed, otherPane: oth }); }
+      }
+      if (t.floorLedge) { pet.crossPlan = { targetPane: oth, divId: div.id, divX: div.x, mode: curP === 'chat' ? 'floor' : (Math.random() < 0.5 ? 'floor' : 'glide'), startedAt: now, until: now + 15000 }; return true; }
+    }
+    return false;
+  }
+
+  return { UNIT_POP, detectPanesAndDividers, collectPaneTextLedges, collectBoundaries, findDividerBetween, paneIdAtX, startDividerSqueeze, stepDividerSqueeze, evalUniversalBoundaryJelly, evalDragDividerJelly, evalJellyPop, handlePaneLayoutChange, createPaneScrollLayerPool, tryCrossPaneSqueeze };
+});

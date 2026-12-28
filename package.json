@@ -1,0 +1,31 @@
+{
+  "name": "prismpet-standalone",
+  "version": "1.0.0",
+  "description": "Standalone full-window 4-AI pixel desktop pets plugin for Google Antigravity (macOS / Windows / Linux, zero app.asar patch, zero runtime dependencies)",
+  "license": "GPL-3.0-only",
+  "private": false,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "prismpet": "./bin/prismpet.mjs"
+  },
+  "scripts": {
+    "install:plugin": "node bin/prismpet.mjs install",
+    "uninstall:plugin": "node bin/prismpet.mjs uninstall",
+    "start": "node bin/prismpet.mjs start",
+    "stop": "node bin/prismpet.mjs stop",
+    "status": "node bin/prismpet.mjs status",
+    "daemon": "node src/daemon.mjs",
+    "test": "node --test test/*.test.mjs",
+    "pack:release": "node scripts/pack-release.mjs"
+  },
+  "keywords": [
+    "antigravity",
+    "desktop-pet",
+    "mascot",
+    "pixel-art",
+    "prismpet",
+    "cdp"
+  ]
+}
